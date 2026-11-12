@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Warehouse login demo</title>
+<style>
+  :root {
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    --bg: #e9e6df; --panel: #f6f4ef; --ink: #1d2433; --muted: #5d6578;
+    --line: #c9c4b8; --accent: #1f4fd8; --accent-ink: #ffffff;
+    --ok: #17744a; --bad: #b3261e; --code: #dcd8cd;
+    --font: "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif;
+    --mono: Consolas, "Courier New", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #14171f; --panel: #1c212c; --ink: #e8eaf0; --muted: #98a0b3;
+      --line: #333a4a; --accent: #6b93ff; --accent-ink: #0d1020;
+      --ok: #4cc38a; --bad: #ff8a80; --code: #262c3a;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14171f; --panel: #1c212c; --ink: #e8eaf0; --muted: #98a0b3;
+    --line: #333a4a; --accent: #6b93ff; --accent-ink: #0d1020;
+    --ok: #4cc38a; --bad: #ff8a80; --code: #262c3a;
+  }
+  *, *::before, *::after { box-sizing: inherit; }
+  html { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 16px; line-height: 1.5; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  p { margin: 0 0 12px; max-width: 65ch; }
+  .muted { color: var(--muted); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 20px; margin-top: 20px; }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  input { width: 100%; padding: 10px 12px; margin-bottom: 14px; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 4px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+  button.quiet { background: transparent; color: var(--accent); }
+  .msg { min-height: 1.5em; margin-top: 12px; font-weight: 600; }
+  .msg.bad { color: var(--bad); }
+  .msg.ok { color: var(--ok); }
+  .hint { border-left: 3px solid var(--line); padding-left: 12px; font-size: .92rem; color: var(--muted); }
+  code, pre { font-family: var(--mono); font-size: .85rem; background: var(--code); border-radius: 4px; }
+  code { padding: 1px 5px; }
+  pre { padding: 12px; overflow-x: auto; margin: 8px 0 0; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  ul.screens { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+  ul.screens li { border: 1px solid var(--line); border-radius: 4px; padding: 10px 12px; background: var(--bg); }
+  ul.screens li.locked { opacity: .55; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Warehouse login demo</h1>
+  <p class="muted">A browser version of your <code>auth.py</code>. The data lives in JavaScript lists, the same way your Python lists work before <code>storage.py</code> exists.</p>
+
+  <section class="panel" id="loginView">
+    <h2>Sign in</h2>
+    <form id="loginForm" autocomplete="off">
+      <label for="u">Username</label>
+      <input id="u" required>
+      <label for="p">Password</label>
+      <input id="p" type="password" required>
+      <button type="submit">Sign in</button>
+    </form>
+    <div class="msg" id="loginMsg" role="status"></div>
+    <p class="hint">Try <code>Larona</code> with <code>Larona@123</code> (Warehouse, DEPT_X), <code>Lala</code> with <code>Lala@123</code> (Finance, DEPT_W), <code>Prod</code> with <code>Prod@123</code> (Production, DEPT_Y), or <code>Boss</code> with <code>Boss@123</code> (ADMIN). Then try a wrong password and a username that doesn't exist: both give the same message.</p>
+  </section>
+
+  <section id="homeView" hidden>
+    <div class="panel">
+      <div class="row">
+        <h2 id="welcome">Signed in</h2>
+        <button class="quiet" id="logoutBtn" type="button">Sign out</button>
+      </div>
+      <dl id="userInfo"></dl>
+    </div>
+
+    <div class="panel">
+      <h2>Your session</h2>
+      <p class="muted">This is what <code>login()</code> hands back. Every later request would show this token instead of the password.</p>
+      <dl id="sessionInfo"></dl>
+      <div class="row" style="margin-top:14px">
+        <button class="quiet" id="checkBtn" type="button">Check token</button>
+        <button class="quiet" id="expireBtn" type="button">Make it expire</button>
+      </div>
+      <div class="msg" id="sessionMsg" role="status"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Screens for your role</h2>
+      <p class="muted">From your Step Four plan. Greyed-out screens are the ones <code>require_role()</code> would refuse.</p>
+      <ul class="screens" id="screens"></ul>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>How this page maps to your Python</h2>
+    <pre>find_user(users_list, username)      →  findUser(username)
+verify_password(password, hashed)    →  hash, then compare
+login(users, sessions, user, pw)     →  login(username, password)
+create_session(sessions, user_id)    →  createSession(userId)
+get_current_user(users, sessions, t) →  getCurrentUser(token)
+logout(sessions_list, token)         →  the Sign out button</pre>
+    <p class="hint" style="margin-top:12px">Same story, different language. In the real system this page would send the username and password to a Flask route, and <code>app.py</code> would call your Python <code>login()</code>.</p>
+  </section>
+</main>
+
+<script>
+  // ---- "storage": two plain lists, like users = [] and sessions = [] ----
+  const users = [];
+  const sessions = [];
+
+  // role -> screens, from Step Four
+  const SCREENS = {
+    DEPT_X: ["Approved Requests", "Completed / Rejected Requests", "Receive Batch", "Scan Batch"],
+    DEPT_Y: ["Pending Requests", "My Approved Requests"],
+    DEPT_W: ["Create Request", "My Requests"],
+    ADMIN:  ["List Users", "Stock Summary", "Stock Requests", "Add New User"]
+  };
+  const ROLE_NAMES = { DEPT_X: "Warehouse", DEPT_Y: "Production", DEPT_W: "Finance", ADMIN: "Administrator" };
+
+  // hash_password: SHA-256, same idea as hashlib.sha256(...).hexdigest()
+  async function hashPassword(password) {
+    const bytes = new TextEncoder().encode(password);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  async function createUser(username, password, role, department, fullName) {
+    users.push({
+      id: crypto.randomUUID(), username,
+      password_hash: await hashPassword(password),
+      role, department, full_name: fullName,
+      created_at: new Date().toISOString()
+    });
+  }
+
+  function findUser(username) { return users.find(u => u.username === username) || null; }
+  function findUserById(id)   { return users.find(u => u.id === id) || null; }
+
+  function createSession(userId) {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const session = {
+      id: crypto.randomUUID(),
+      token: Array.from(bytes).map(b => b.toString(16).padStart(2, "0")).join(""),
+      user_id: userId,
+      expires_at: new Date(Date.now() + 8 * 3600 * 1000).toISOString()
+    };
+    sessions.push(session);
+    return session;
+  }
+
+  function getSessionByToken(token) { return sessions.find(s => s.token === token) || null; }
+  function sessionIsValid(session)  { return session !== null && new Date() < new Date(session.expires_at); }
+
+  async function login(username, password) {
+    const user = findUser(username);
+    if (user === null) throw new Error("Invalid username or password");
+    if (await hashPassword(password) !== user.password_hash) throw new Error("Invalid username or password");
+    return createSession(user.id).token;
+  }
+
+  function getCurrentUser(token) {
+    const session = getSessionByToken(token);
+    if (!sessionIsValid(session)) return null;
+    return findUserById(session.user_id);
+  }
+
+  function logout(token) {
+    const i = sessions.findIndex(s => s.token === token);
+    if (i === -1) return false;
+    sessions.splice(i, 1);
+    return true;
+  }
+
+  // ---- screen code ----
+  const $ = id => document.getElementById(id);
+  let currentToken = null;
+
+  function say(el, text, kind) { el.textContent = text; el.className = "msg " + (kind || ""); }
+
+  function row(dl, label, value) {
+    const dt = document.createElement("dt"); dt.textContent = label;
+    const dd = document.createElement("dd"); dd.textContent = value;
+    dl.append(dt, dd);
+  }
+
+  function showHome() {
+    const user = getCurrentUser(currentToken);
+    if (user === null) { showLogin("Session ended. Sign in again."); return; }
+    const session = getSessionByToken(currentToken);
+
+    $("loginView").hidden = true;
+    $("homeView").hidden = false;
+    $("welcome").textContent = "Signed in as " + user.full_name;
+
+    const info = $("userInfo"); info.textContent = "";
+    row(info, "Username", user.username);
+    row(info, "Role", user.role + " (" + ROLE_NAMES[user.role] + ")");
+    row(info, "Department", user.department);
+
+    const sess = $("sessionInfo"); sess.textContent = "";
+    row(sess, "Token", session.token);
+    row(sess, "Expires", new Date(session.expires_at).toLocaleString());
+    say($("sessionMsg"), "");
+
+    const list = $("screens"); list.textContent = "";
+    Object.keys(SCREENS).forEach(role => {
+      SCREENS[role].forEach(name => {
+        const li = document.createElement("li");
+        const allowed = user.role === "ADMIN" || user.role === role;
+        li.textContent = name + (allowed ? "" : "  (needs " + role + ")");
+        if (!allowed) li.className = "locked";
+        if (user.role === "ADMIN" && role !== "ADMIN") li.textContent = name + "  (open to ADMIN)";
+        list.appendChild(li);
+      });
+    });
+  }
+
+  function showLogin(message) {
+    $("homeView").hidden = true;
+    $("loginView").hidden = false;
+    currentToken = null;
+    say($("loginMsg"), message || "", message ? "bad" : "");
+    $("loginForm").reset();
+    $("u").focus();
+  }
+
+  $("loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    try {
+      currentToken = await login($("u").value.trim(), $("p").value);
+      showHome();
+    } catch (err) {
+      say($("loginMsg"), "Login failed: " + err.message, "bad");
+    }
+  });
+
+  $("logoutBtn").addEventListener("click", () => { logout(currentToken); showLogin("Signed out."); });
+
+  $("checkBtn").addEventListener("click", () => {
+    const user = getCurrentUser(currentToken);
+    if (user) say($("sessionMsg"), "Token accepted: " + user.username, "ok");
+    else say($("sessionMsg"), "Token rejected: no user returned (None).", "bad");
+  });
+
+  $("expireBtn").addEventListener("click", () => {
+    const s = getSessionByToken(currentToken);
+    if (s) s.expires_at = new Date(Date.now() - 3600 * 1000).toISOString();
+    say($("sessionMsg"), "Expiry moved one hour into the past. Press Check token.", "");
+  });
+
+  // seed the same kind of users you create in test_auth.py
+  (async () => {
+    await createUser("Larona", "Larona@123", "DEPT_X", "X", "Larona Bolele");
+    await createUser("Lala",   "Lala@123",   "DEPT_W", "W", "Lala Dube");
+    await createUser("Prod",   "Prod@123",   "DEPT_Y", "Y", "Production Manager");
+    await createUser("Boss",   "Boss@123",   "ADMIN",  "ALL", "System Administrator");
+  })();
+</script>
+</body>
+</html>
