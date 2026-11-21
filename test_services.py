@@ -1,5 +1,5 @@
 from models import SerialStatus
-from services import validate_products, get_summary, allocate_serials, create_request, approve_request, find_request, complete_request
+from services import validate_products, get_summary, allocate_serials, create_request, approve_request, find_request, complete_request, receive_batch
 
 tests = [
     ("CLIENT_A", "PRODUCT_A1", "Model A1s"),
@@ -90,3 +90,19 @@ try:
     complete_request(requests_list, serials, pending["id"], "warehouse_user")
 except ValueError as error:
     print("refused:", error)
+
+received = []
+print(receive_batch(received, "CLIENT_A", "PRODUCT_A1", "Model A1s", ["SN-T-001", "SN-T-002", "SN-T-003"]))
+
+for batch in (["SN-T-004", "SN-T-004"], ["SN-T-001", "SN-T-009"], []):
+    try:
+        receive_batch(received, "CLIENT_A", "PRODUCT_A1", "Model A1s", batch)
+    except ValueError as error:
+        print("refused:", error)
+
+try:
+    receive_batch(received, "CLIENT_Z", "PRODUCT_A1", "Model A1s", ["SN-T-010"])
+except ValueError as error:
+    print("refused:", error)
+
+print(len(received))

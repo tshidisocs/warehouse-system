@@ -120,3 +120,31 @@ def complete_request(requests_list, serials_list, request_id, completed_by):
     request["updated_at"] = datetime.now().isoformat()
     return request
 
+def receive_batch(serials_list, client_id, product_id, model, scanned_serials):
+    validate_products(client_id, product_id, model)
+
+    if len(scanned_serials) == 0:
+        raise ValueError("No serial numbers scanned")
+
+    seen = []
+    for serial in scanned_serials:
+        if serial in seen:
+            raise ValueError(f"Duplicate serial number in batch: {serial}")
+        seen.append(serial)
+
+    for serial in scanned_serials:
+        for existing in serials_list:
+            if existing["serial"] == serial: 
+                raise ValueError(f"Already in the system:{serial}")
+
+    for serial in scanned_serials:
+            serials_list.append({
+                "serial": serial,
+                "client_id": client_id,
+                "product_id": product_id,
+                "model": model,
+                "status": SerialStatus.AVAILABLE,
+                "allocated_to_request": None
+            })
+    return len(scanned_serials)
+
