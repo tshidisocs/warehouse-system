@@ -1,6 +1,5 @@
 from models import SerialStatus
-from services import create_request
-from services import validate_products, get_summary, allocate_serials
+from services import validate_products, get_summary, allocate_serials, create_request, approve_request, find_request, complete_request
 
 tests = [
     ("CLIENT_A", "PRODUCT_A1", "Model A1s"),
@@ -61,4 +60,33 @@ for client, product, model, qty in (("CLIENT_Z", "PRODUCT_A1", "Model A1s", 2),
         create_request(requests_list, client, product, model, qty, "finance_user")
     except ValueError as error:
         print("refused:", error)
-        
+
+request = create_request(requests_list, "CLIENT_B", "PRODUCT_B1", "Model B1s", 1, "finance_user")
+
+for attempt in (1, 2):
+    try:
+        approved = approve_request(requests_list, request["id"], "production_user")
+        print(approved["status"].value, approved["approved_by"])
+    except ValueError as error:
+        print("refused:", error)
+
+try:
+    approve_request(requests_list, "no-such-id", "production_user")
+except ValueError as error:
+    print("refused:", error)
+
+ok_req = create_request(requests_list, "CLIENT_B", "PRODUCT_B2", "Model B2s", 1, "finance_user")
+approve_request(requests_list, ok_req["id"], "production_user")
+done = complete_request(requests_list, serials, ok_req["id"], "warehouse_user")
+print(done["status"].value, done["completed_by"])
+
+big_req = create_request(requests_list, "CLIENT_B", "PRODUCT_B2", "Model B2s", 5, "finance_user")
+approve_request(requests_list, big_req["id"], "production_user")
+rejected = complete_request(requests_list, serials, big_req["id"], "warehouse_user")
+print(rejected["status"].value, rejected["rejection_reason"])
+
+pending = create_request(requests_list, "CLIENT_C", "PRODUCT_C1", "Model C1s", 1, "finance_user")
+try:
+    complete_request(requests_list, serials, pending["id"], "warehouse_user")
+except ValueError as error:
+    print("refused:", error)

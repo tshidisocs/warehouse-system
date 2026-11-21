@@ -78,3 +78,45 @@ def create_request(requests_list, client_id, product_id, model, quantity, create
     }
     requests_list.append(request)
     return request
+
+def find_request(requests_list, request_id):
+    for request in requests_list:
+        if request["id"] == request_id:
+            return request
+    return None
+
+
+def approve_request(requests_list, request_id, approved_by):
+    request = find_request(requests_list, request_id)
+    if request is None:
+        raise ValueError("Request not found")
+    if request["status"] != RequestStatus.PENDING:
+        raise ValueError("Only a PENDING request can be approved")
+
+    request["status"] = RequestStatus.APPROVED
+    request["approved_by"] = approved_by
+    request["updated_at"] = datetime.now().isoformat()
+    return request
+
+def complete_request(requests_list, serials_list, request_id, completed_by):
+    request = find_request(requests_list, request_id)
+    if request is None:
+        raise ValueError("Request not found")
+    if request["status"] != RequestStatus.APPROVED:
+        raise ValueError("Only an APPROVED request can be completed")
+
+    try:
+        allocate_serials(serials_list, request["client_id"], request["product_id"],
+                         request["model"], request["quantity"], request_id)
+    except ValueError as error:
+        request["status"] = RequestStatus.REJECTED
+        request["rejected_by"] = completed_by
+        request["rejection_reason"] = str(error)
+        request["updated_at"] = datetime.now().isoformat()
+        return request
+
+    request["status"] = RequestStatus.COMPLETED
+    request["completed_by"] = completed_by
+    request["updated_at"] = datetime.now().isoformat()
+    return request
+
