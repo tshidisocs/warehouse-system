@@ -1,4 +1,5 @@
 from models import SerialStatus
+from services import create_request
 from services import validate_products, get_summary, allocate_serials
 
 tests = [
@@ -48,3 +49,16 @@ for wanted, request_id in ((2, "REQ-001"), (2, "REQ-002")):
         print("rejected:", error)
 
 print([(s["serial"], s["status"].value, s["allocated_to_request"]) for s in serials[:4]])
+
+requests_list = []
+req = create_request(requests_list, "CLIENT_A", "PRODUCT_A1", "Model A1s", 2, "finance_user")
+print(req["status"].value)
+print(len(requests_list))
+
+for client, product, model, qty in (("CLIENT_Z", "PRODUCT_A1", "Model A1s", 2),
+                                    ("CLIENT_A", "PRODUCT_A1", "Model A1s", 0)):
+    try:
+        create_request(requests_list, client, product, model, qty, "finance_user")
+    except ValueError as error:
+        print("refused:", error)
+        

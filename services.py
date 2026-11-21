@@ -1,5 +1,6 @@
-from models import CATALOG, SerialStatus
-
+import uuid
+from datetime import datetime
+from models import CATALOG, SerialStatus, RequestStatus
 
 def validate_products(client_id, product_id, model):
     if client_id not in CATALOG:
@@ -53,3 +54,27 @@ def allocate_serials(serials_list, client_id, product_id, model, quantity, reque
         serial["allocated_to_request"] = request_id
     return chosen
 
+
+
+def create_request(requests_list, client_id, product_id, model, quantity, created_by):
+    validate_products(client_id, product_id, model)
+    if quantity < 1:
+        raise ValueError("Quantity must be at least 1")
+
+    request = {
+        "id": str(uuid.uuid4()),
+        "client_id": client_id,
+        "product_id": product_id,
+        "model": model,
+        "quantity": quantity,
+        "status": RequestStatus.PENDING,
+        "created_by": created_by,
+        "approved_by": None,
+        "completed_by": None,
+        "rejected_by": None,
+        "rejection_reason": None,
+        "created_at": datetime.now().isoformat(),
+        "updated_at": datetime.now().isoformat(),
+    }
+    requests_list.append(request)
+    return request
