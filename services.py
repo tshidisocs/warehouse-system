@@ -1,4 +1,6 @@
 import uuid
+import secrets
+import string
 from datetime import datetime
 from models import CATALOG, SerialStatus, RequestStatus
 
@@ -53,8 +55,6 @@ def allocate_serials(serials_list, client_id, product_id, model, quantity, reque
         serial["status"] = SerialStatus.ALLOCATED
         serial["allocated_to_request"] = request_id
     return chosen
-
-
 
 def create_request(requests_list, client_id, product_id, model, quantity, created_by):
     validate_products(client_id, product_id, model)
@@ -120,7 +120,22 @@ def complete_request(requests_list, serials_list, request_id, completed_by):
     request["updated_at"] = datetime.now().isoformat()
     return request
 
-def receive_batch(serials_list, client_id, product_id, model, scanned_serials):
+def create_barcode(client_id, batches_list):
+    chars = string.ascii_uppercase + string.digits
+    while True:
+        random_part = ""
+        for i in range(6):
+            random_part = random_part + secrets.choice(chars)
+        code = client_id[-1] + "-" + datetime.now().strftime("%Y%m%d") + "-" + random_part
+
+        taken = False
+        for batch in batches_list:
+            if batch["barcode"] == code:
+                taken = True
+        if not taken:
+                return code
+
+def receive_batch(serials_list, batches_list, client_id, product_id, model, scanned_serials, created_by):
     validate_products(client_id, product_id, model)
 
     if len(scanned_serials) == 0:
@@ -134,17 +149,29 @@ def receive_batch(serials_list, client_id, product_id, model, scanned_serials):
 
     for serial in scanned_serials:
         for existing in serials_list:
-            if existing["serial"] == serial: 
-                raise ValueError(f"Already in the system:{serial}")
+            if existing["serial"] == serial:
+                raise ValueError(f"Already in the system: {serial}")
+
+    batch = {
+        "id": str(uuid.uuid4()),
+        "barcode": create_barcode(client_id, batches_list),
+        "client_id": client_id,
+        "product_id": product_id,
+        "model": model,
+        "quantity": len(scanned_serials),
+        "created_by": created_by,
+        "created_at": datetime.now().isoformat(),
+    }
+    batches_list.append(batch)
 
     for serial in scanned_serials:
-            serials_list.append({
-                "serial": serial,
-                "client_id": client_id,
-                "product_id": product_id,
-                "model": model,
-                "status": SerialStatus.AVAILABLE,
-                "allocated_to_request": None
-            })
-    return len(scanned_serials)
-
+        serials_list.append({
+            "serial": serial,
+            "client_id": client_id,
+            "product_id": product_id,
+            "model": model,
+            "status": SerialStatus.AVAILABLE,
+            "allocated_to_request": None,
+            "batch_id": batch["id"],
+        })
+    return batch

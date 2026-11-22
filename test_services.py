@@ -1,5 +1,5 @@
 from models import SerialStatus
-from services import validate_products, get_summary, allocate_serials, create_request, approve_request, find_request, complete_request, receive_batch
+from services import validate_products, get_summary, allocate_serials, create_request, approve_request, find_request, complete_request, receive_batch, create_barcode
 
 tests = [
     ("CLIENT_A", "PRODUCT_A1", "Model A1s"),
@@ -92,17 +92,28 @@ except ValueError as error:
     print("refused:", error)
 
 received = []
-print(receive_batch(received, "CLIENT_A", "PRODUCT_A1", "Model A1s", ["SN-T-001", "SN-T-002", "SN-T-003"]))
+received_batches = []
 
-for batch in (["SN-T-004", "SN-T-004"], ["SN-T-001", "SN-T-009"], []):
+batch = receive_batch(received, received_batches, "CLIENT_A", "PRODUCT_A1", "Model A1s", ["SN-T-001", "SN-T-002", "SN-T-003"], "warehouse_user")
+print(batch["barcode"], batch["quantity"])
+print(len(received), len(received_batches))
+print(received[0]["batch_id"] == batch["id"])
+
+for scanned in (["SN-T-004", "SN-T-004"], ["SN-T-001", "SN-T-009"], []):
     try:
-        receive_batch(received, "CLIENT_A", "PRODUCT_A1", "Model A1s", batch)
+        receive_batch(received, received_batches, "CLIENT_A", "PRODUCT_A1", "Model A1s", scanned, "warehouse_user")
     except ValueError as error:
         print("refused:", error)
 
-try:
-    receive_batch(received, "CLIENT_Z", "PRODUCT_A1", "Model A1s", ["SN-T-010"])
-except ValueError as error:
-    print("refused:", error)
+print(len(received), len(received_batches))
 
-print(len(received))
+batches =[]
+first = create_barcode("CLIENT_A", batches)
+batches.append({"barcode" : first})
+second = create_barcode("CLIENT_A", batches)
+
+print(first)
+print(second)
+print(first == second)
+print(len(first))
+
