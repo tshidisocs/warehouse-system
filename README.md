@@ -85,5 +85,3 @@ expect. Automated assertions are on the roadmap.
 ## About me
 I completed the IBM Backend Development certificate on Coursera and I'm now building this project to practice writing and testing backend code. I'm working towards an AWS
 certification and plan to deploy it there.
-
-[Completed:- IBM Backend Development certificate. Currently building this and studying for AWS]
