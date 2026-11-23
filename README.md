@@ -54,9 +54,9 @@ Warehouse_System/
 
 ## Running the tests
 
-├── test_auth.py
-├── test_models.py
-├── test_services.py 
+test_auth.py
+test_models.py
+test_services.py 
 
 ## Roadmap
 
