@@ -1,16 +1,16 @@
 # Warehouse Stock Automation System
 
-A Python backend that replaces an Excel-based process for tracking device
-stock across three clients, with approval workflows between three departments.
+A Python backend that replaces an Excel-based process for tracking device stock across
+three clients, with approval workflows between three departments.
 
-# Status: work in progress. I'm building it in small, tested pieces as I learn.
+**Status: work in progress.** I'm building it in small, tested pieces as I learn.
 
-# The problem: 
+## The problem
 
 A warehouse tracked new stock in Excel. Excel can't control who does what, doesn't
 enforce the approval order, and can't stop stock being allocated twice.
 
-# How it works:
+## How it works
 
 1. **Warehouse (Dept X)** receives a batch of stock and scans each unit's serial number.
    The system generates a batch barcode.
@@ -38,41 +38,52 @@ enforce the approval order, and can't stop stock being allocated twice.
 
 ## Project structure
 
+```
 Warehouse_System/
-├── auth.py                 Users, hashed passwords, login, sessions, logout, role checks
-├── models.py               Status enums (serial and request) and the client/product/model catalog
-├── services.py             Warehouse rules: validation, stock counts, allocation,
-│                           requests, batch receiving, barcodes
-├── test_auth.py            Checks for the authentication and role logic
-├── test_models.py          Checks for the enums and the catalog
-├── test_services.py        Checks for the stock and request rules
+├── auth.py             Users, hashed passwords, login, sessions, logout, role checks
+├── models.py           Status enums and the client/product/model catalog
+├── services.py         Warehouse rules: validation, stock counts, allocation,
+│                       requests, batch receiving, barcodes
+├── test_auth.py        Checks for the authentication and role logic
+├── test_models.py      Checks for the enums and the catalog
+├── test_services.py    Checks for the stock and request rules
 ├── static/
 │   └── warehouse_frontend_demo.html   Browser demo of the login flow
-├── .gitignore              Files Git should not track
-└── README.md               This file
-
+├── .gitignore
+└── README.md
+```
 
 ## Running the tests
 
-test_auth.py
-test_models.py
-test_services.py 
+Requires Python 3. There are no packages to install.
+
+```
+python test_auth.py
+python test_models.py
+python test_services.py
+```
+
+The tests are scripts that print their results. Each one is checked against the output I
+expect. Automated assertions are on the roadmap.
 
 ## Roadmap
 
 - [x] Authentication and roles
 - [x] Stock and request rules
+- [ ] Scan a batch barcode
 - [ ] SQLite storage
 - [ ] Flask API
 - [ ] Connect the browser demo to the API
+- [ ] Automated tests
 - [ ] Deploy on AWS
 
 ## Known limitations
 
 - Data is held in Python lists, so it's lost when the program ends (SQLite is next).
-- Passwords use SHA-256 to learn the idea. A production system should use bcrypt or Argon2
-  with a salt.
+- Passwords use SHA-256 to learn the idea. A production system should use bcrypt or Argon2 with a salt.
 
 ## About me
+I completed the IBM Backend Development certificate on Coursera and I'm now building this project to practice writing and testing backend code. I'm working towards an AWS
+certification and plan to deploy it there.
 
-[two sentences: IBM Backend Development certificate, currently building this, studying for AWS]
+[Completed:- IBM Backend Development certificate. Currently building this and studying for AWS]
