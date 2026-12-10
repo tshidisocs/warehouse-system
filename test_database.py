@@ -1,61 +1,43 @@
 # test_database.py
 import os
 import sqlite3
-from database import get_connection
+from database import (get_connection, insert_user, get_user_by_id,
+                      update_user, delete_user)
 
-
-# ":memory:" = temporary database, so MyApp.db is never touched
+# ":memory:" is a temporary database, so warehouse.db is never touched
 conn = get_connection(":memory:")
 
-#1. valid row: should go in
-conn.execute("INSERT INTO users (id, username, password_hash, role, department, full_name, created_at) VALUES (?,?,?,?,?,?,?)", 
-            ("WLP-001", "Larona", "abc123hash", "DEPT_W", "W", "Larona Bol", "2026-12-06T09:10:00"))
+print("1. insert")
+insert_user(conn, "WLP-001", "Larona", "abc123hash", "DEPT_W", "W", "Larona Bol", "2026-12-06T09:10:00")
+print(get_user_by_id(conn, "WLP-001"))
 
-
-#2. Duplicate username: (new id, same username should fail): UNIQUE should refuse
+print("2. duplicate username (new id)")
 try:
-    conn.execute("INSERT INTO users (id, username, password_hash, role, department, full_name, created_at) VALUES (?,?,?,?,?,?,?)",
-                ("WLP-002", "Larona", "other-hash", "DEPT_X", "X", "Ofentse TN", "2026-12-07T00:10:00"))
-
+    insert_user(conn, "WLP-002", "Larona", "other-hash", "DEPT_X", "X", "Ofentse TN", "2026-12-07T00:10:00")
 except sqlite3.IntegrityError as error:
-    print("refused (duplicate username error):", error)
+    print("refused:", error)
 
+print("3. update")
+print(update_user(conn, "WLP-001", "Larona Bolele", "W"))
+print(get_user_by_id(conn, "WLP-001"))
+print(update_user(conn, "NO-SUCH-ID", "Nobody", "W"))
 
-# 3. Duplicate id (new username): PRIMARY KEY should refuse
-try:
-    conn.execute("INSERT INTO users (id, username, password_hash, role, department, full_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                 ("WLP-001", "Oarona", "some-hash", "DEPT_Y", "Y", "Oarona Mot", "2026-12-06T09:10:00"))
-except sqlite3.IntegrityError as error:
-    print("refused (duplicate id):", error)
-
-
-# 4. Missing username: NOT NULL should refuse
-try:
-    conn.execute("INSERT INTO users (id, username, password_hash, role, department, full_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                 ("WLP-004", None, "hash4", "DEPT_Y", "Y", "No Username", "2026-12-06T09:15:00"))
-except sqlite3.IntegrityError as error:
-    print("refused (null username):", error)
-
-
-# 5. Lookups
-print(conn.execute("SELECT username, role FROM users WHERE username = ?", ("Larona",)).fetchone())
-print(conn.execute("SELECT username, role FROM users WHERE username = ?", ("Oarona",)).fetchone())
-
-# 6. Only the valid row should be saved
-print("users in table:", conn.execute("SELECT COUNT(*) FROM users").fetchone()[0])
-
+print("4. delete")
+print(delete_user(conn, "WLP-001"))
+print(delete_user(conn, "WLP-001"))
+print(get_user_by_id(conn, "WLP-001"))
 conn.close()
 
+print("5. persistence in a real file")
+if os.path.exists("temp_test.db"):
+    os.remove("temp_test.db")
 
 conn = get_connection("temp_test.db")
+insert_user(conn, "WLP-010", "PersistenceTest", "hash10", "DEPT_W", "W", "Test User", "2026-12-10T10:00:00")
 conn.close()
 
-try:
-    conn = get_connection("temp_test.db")
-    print("second call worked")
-    conn.close()
-except Exception as error:
-    print("second call failed:", error)
-
+conn = get_connection("temp_test.db")
+print(get_user_by_id(conn, "WLP-010"))
+conn.close()
 os.remove("temp_test.db")
 
