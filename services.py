@@ -1,6 +1,9 @@
 import uuid
 from datetime import datetime
-from models import CATALOG, SerialStatus, RequestStatus
+from models import CATALOG, RequestStatus
+from database import count_available_serials, get_batch_by_barcode, get_serial_number, insert_batch, insert_serial_number, insert_stock_request, get_stock_request, approve_stock_request, get_available_serials, allocate_serial, complete_stock_request, reject_stock_request
+class InsufficientStockError(ValueError):
+    pass
 
 
 # ---------- Shared check ----------
@@ -17,15 +20,14 @@ def validate_products(client_id, product_id, model):
 
 # ---------- 1. Dept X receives stock ----------
 
-def receive_batch(serials_list, batches_list, barcode, client_id, product_id, model, scanned_serials, created_by):
+def receive_batch(conn, barcode, client_id, product_id, model, scanned_serials, created_by):
     validate_products(client_id, product_id, model)
 
     if barcode.strip() == "":
         raise ValueError("No batch barcode")
 
-    for existing_batch in batches_list:
-        if existing_batch["barcode"] == barcode:
-            raise ValueError(f"Batch barcode already received: {barcode}")
+    if get_batch_by_barcode(conn, barcode) is not None:
+        raise ValueError(f"Batch barcode already received: {barcode}")
 
     if len(scanned_serials) == 0:
         raise ValueError("No serial numbers scanned")
@@ -37,9 +39,8 @@ def receive_batch(serials_list, batches_list, barcode, client_id, product_id, mo
         seen.append(serial)
 
     for serial in scanned_serials:
-        for existing in serials_list:
-            if existing["serial"] == serial:
-                raise ValueError(f"Already in the system: {serial}")
+        if get_serial_number(conn, serial) is not None:
+            raise ValueError(f"Already in the system: {serial}")
 
     batch = {
         "id": str(uuid.uuid4()),
@@ -51,40 +52,48 @@ def receive_batch(serials_list, batches_list, barcode, client_id, product_id, mo
         "created_by": created_by,
         "created_at": datetime.now().isoformat(),
     }
-    batches_list.append(batch)
+    with conn:
+        insert_batch(
+            conn,
+            batch["id"],
+            batch["barcode"],
+            batch["client_id"],
+            batch["product_id"],
+            batch["model"],
+            batch["quantity"],
+            batch["created_by"],
+            batch["created_at"]
+        )
 
-    for serial in scanned_serials:
-        serials_list.append({
-            "serial": serial,
-            "client_id": client_id,
-            "product_id": product_id,
-            "model": model,
-            "status": SerialStatus.AVAILABLE,
-            "allocated_to_request": None,
-            "batch_id": batch["id"],
-        })
+        for serial in scanned_serials:
+            insert_serial_number(
+                conn,
+                serial,
+                client_id,
+                product_id,
+                model,
+                "AVAILABLE",
+                batch["id"],
+                batch["created_at"]
+            )
+
     return batch
 
 
 # ---------- 2. How much stock is available ----------
 
-def count_available(serials_list, client_id, product_id, model):
-    count = 0
-    for serial in serials_list:
-        if (serial["client_id"] == client_id and
-                serial["product_id"] == product_id and
-                serial["model"] == model and
-                serial["status"] == SerialStatus.AVAILABLE):
-            count += 1
-    return count
-
+def count_available(conn, client_id, product_id, model):
+    return count_available_serials(conn, client_id, product_id, model)
 
 # ---------- 3. Dept W creates a request ----------
 
-def create_request(requests_list, client_id, product_id, model, quantity, created_by):
+def create_request(conn, client_id, product_id, model, quantity, created_by):
     validate_products(client_id, product_id, model)
-    if quantity < 1:
-        raise ValueError("Quantity must be at least 1")
+
+    if type(quantity) is not int or quantity < 1:
+        raise ValueError("Quantity must be a positive integer")
+
+    now = datetime.now().isoformat()
 
     request = {
         "id": str(uuid.uuid4()),
@@ -92,109 +101,167 @@ def create_request(requests_list, client_id, product_id, model, quantity, create
         "product_id": product_id,
         "model": model,
         "quantity": quantity,
-        "status": RequestStatus.PENDING,
+        "status": RequestStatus.PENDING.value,
         "created_by": created_by,
         "approved_by": None,
         "completed_by": None,
         "rejected_by": None,
         "rejection_reason": None,
-        "created_at": datetime.now().isoformat(),
-        "updated_at": datetime.now().isoformat(),
+        "created_at": now,
+        "updated_at": now,
     }
-    requests_list.append(request)
+
+    with conn:
+        insert_stock_request(
+            conn,
+            request["id"],
+            request["client_id"],
+            request["product_id"],
+            request["model"],
+            request["quantity"],
+            request["status"],
+            request["created_by"],
+            request["created_at"],
+            request["updated_at"]
+        )
     return request
 
 
 # ---------- 4. Find a request (helper) ----------
 
-def find_request(requests_list, request_id):
-    for request in requests_list:
-        if request["id"] == request_id:
-            return request
-    return None
+def find_request(conn, request_id):
 
+    return get_stock_request(conn, request_id)
 
 # ---------- 5. Dept Y approves ----------
 
-def approve_request(requests_list, request_id, approved_by):
-    request = find_request(requests_list, request_id)
+def approve_request(conn, request_id, approved_by):
+
+    request = find_request(conn, request_id)
+
     if request is None:
         raise ValueError("Request not found")
-    if request["status"] != RequestStatus.PENDING:
+
+    if request["status"] != RequestStatus.PENDING.value:
         raise ValueError("Only a PENDING request can be approved")
 
-    request["status"] = RequestStatus.APPROVED
-    request["approved_by"] = approved_by
-    request["updated_at"] = datetime.now().isoformat()
+    updated_at = datetime.now().isoformat()
+
+    with conn:
+        affected_rows = approve_stock_request(conn, request_id, approved_by, updated_at)
+
+        if affected_rows == 0:
+            raise ValueError("Request could not be approved")
+
+        request = find_request(conn, request_id)
+
     return request
 
 
 # ---------- 6. Pick and mark the units (helper) ----------
 
-def allocate_serials(serials_list, client_id, product_id, model, quantity, request_id):
-    available = []
-    for serial in serials_list:
-        if (serial["client_id"] == client_id
-                and serial["product_id"] == product_id
-                and serial["model"] == model
-                and serial["status"] == SerialStatus.AVAILABLE):
-            available.append(serial)
+def allocate_serials(conn, client_id, product_id, model, quantity, request_id):
+
+    if type(quantity) is not int or quantity < 1:
+        raise ValueError("Quantity must be a positive integer")
+
+    available = get_available_serials(conn, client_id, product_id, model)
 
     if len(available) < quantity:
-        raise ValueError(f"Insufficient stock: requested {quantity}, available {len(available)}")
+        raise InsufficientStockError(
+            f"Insufficient stock: requested {quantity}, available {len(available)}"
+        )
 
     chosen = available[:quantity]
-    for serial in chosen:
-        serial["status"] = SerialStatus.ALLOCATED
-        serial["allocated_to_request"] = request_id
-    return chosen
+    allocated = []
 
+    for serial in chosen:
+        affected_rows = allocate_serial(conn, serial["serial"], request_id)
+
+        if affected_rows == 0:
+            raise RuntimeError("Serial number could not be allocated")
+
+        updated_serial = get_serial_number(conn, serial["serial"])
+        allocated.append(updated_serial)
+
+    return allocated
 
 # ---------- 7. Dept X completes or rejects ----------
 
-def complete_request(requests_list, serials_list, request_id, completed_by):
-    request = find_request(requests_list, request_id)
-    if request is None:
-        raise ValueError("Request not found")
-    if request["status"] != RequestStatus.APPROVED:
-        raise ValueError("Only an APPROVED request can be completed")
+def complete_request(conn, request_id, completed_by):
 
-    try:
-        allocate_serials(serials_list, request["client_id"], request["product_id"],
-                         request["model"], request["quantity"], request_id)
-    except ValueError as error:
-        request["status"] = RequestStatus.REJECTED
-        request["rejected_by"] = completed_by
-        request["rejection_reason"] = str(error)
-        request["updated_at"] = datetime.now().isoformat()
-        return request
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
 
-    request["status"] = RequestStatus.COMPLETED
-    request["completed_by"] = completed_by
-    request["updated_at"] = datetime.now().isoformat()
-    return request
+        request = find_request(conn, request_id)
 
+        if request is None:
+            raise ValueError("Request not found")
 
-# ---------- 8. Look up one unit ----------
+        if request["status"] != RequestStatus.APPROVED.value:
+            raise ValueError("Only an APPROVED request can be completed")
 
-def scan_serial(serials_list, serial):
-    for record in serials_list:
-        if record["serial"] == serial:
-            client = CATALOG[record["client_id"]]
-            product = client["products"][record["product_id"]]
-            return {
-                "serial": record["serial"],
-                "client": client["name"],
-                "product": product["name"],
-                "model": record["model"],
-                "status": record["status"].value,
-            }
-    raise ValueError("Serial number is not in the system")
+        updated_at = datetime.now().isoformat()
 
+        try:
+            allocate_serials(
+                conn,
+                request["client_id"],
+                request["product_id"],
+                request["model"],
+                request["quantity"],
+                request_id
+            )
+
+        except InsufficientStockError as error:
+            affected_rows = reject_stock_request(
+                conn,
+                request_id,
+                completed_by,
+                str(error),
+                updated_at
+            )
+
+            if affected_rows == 0:
+                raise RuntimeError("Request could not be rejected")
+
+        else:
+            affected_rows = complete_stock_request(
+                conn,
+                request_id,
+                completed_by,
+                updated_at
+            )
+
+            if affected_rows == 0:
+                raise RuntimeError("Request could not be completed")
+
+        request = find_request(conn, request_id)
+
+    return request   
+
+# ---------- 8. Scan individual serial number ----------
+
+def scan_serial(conn, serial):
+    record = get_serial_number(conn, serial)
+
+    if record is None:
+        raise ValueError("Serial number is not in the system")
+
+    client = CATALOG[record["client_id"]]
+    product = client["products"][record["product_id"]]
+
+    return {
+        "serial": record["serial"],
+        "client": client["name"],
+        "product": product["name"],
+        "model": record["model"],
+        "status": record["status"],
+    }
 
 # ---------- 9. Stock across all clients ----------
 
-def get_summary(serials_list):
+def get_summary(conn):
     summary = []
     for client_id, client in CATALOG.items():
         for product_id, product in client["products"].items():
@@ -203,6 +270,7 @@ def get_summary(serials_list):
                     "client_id": client_id,
                     "product_id": product_id,
                     "model": model,
-                    "available_count": count_available(serials_list, client_id, product_id, model)
+                    "available_count": count_available(conn, client_id, product_id, model)
                 })
     return summary
+    
