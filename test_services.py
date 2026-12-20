@@ -1,154 +1,88 @@
-from models import SerialStatus
-from services import (validate_products, get_summary, allocate_serials, create_request,
-                      approve_request, find_request, complete_request, receive_batch, scan_serial)
+import auth
+import services
+from database import get_connection
 
-# ---------- test data ----------
+conn = get_connection(":memory:")
+x = auth.create_user(conn, "Larona", "Larona@123", "DEPT_X", "X", "Larona Bolele")
+w = auth.create_user(conn, "Lala", "Lala@123", "DEPT_W", "W", "Lala Dube")
+y = auth.create_user(conn, "Prod", "Prod@123", "DEPT_Y", "Y", "Production Manager")
 
-tests = [
-    ("CLIENT_A", "PRODUCT_A1", "Model A1s"),
-    ("CLIENT_B", "PRODUCT_B2", "Model B2s"),
-    ("CLIENT_C", "PRODUCT_C1", "Model C1s"),
-    ("CLIENT_Z", "PRODUCT_A1", "Model A1s"),
-    ("CLIENT_A", "PRODUCT_B1", "Model A1s"),
-    ("CLIENT_A", "PRODUCT_A2", "Model A1s"),
-]
-
-serials = [
-    {"serial": "SN-A1S-001", "client_id": "CLIENT_A", "product_id": "PRODUCT_A1", "model": "Model A1s", "status": SerialStatus.AVAILABLE, "allocated_to_request": None},
-    {"serial": "SN-A1S-002", "client_id": "CLIENT_A", "product_id": "PRODUCT_A1", "model": "Model A1s", "status": SerialStatus.AVAILABLE, "allocated_to_request": None},
-    {"serial": "SN-A1S-003", "client_id": "CLIENT_A", "product_id": "PRODUCT_A1", "model": "Model A1s", "status": SerialStatus.AVAILABLE, "allocated_to_request": None},
-    {"serial": "SN-A1S-004", "client_id": "CLIENT_A", "product_id": "PRODUCT_A1", "model": "Model A1s", "status": SerialStatus.ALLOCATED, "allocated_to_request": "REQ-OLD"},
-    {"serial": "SN-A1P-001", "client_id": "CLIENT_A", "product_id": "PRODUCT_A1", "model": "Model A1p", "status": SerialStatus.AVAILABLE, "allocated_to_request": None},
-    {"serial": "SN-A2S-006", "client_id": "CLIENT_A", "product_id": "PRODUCT_A2", "model": "Model A2s", "status": SerialStatus.AVAILABLE, "allocated_to_request": None},
-
-    {"serial": "SN-B1S-001", "client_id": "CLIENT_B", "product_id": "PRODUCT_B1", "model": "Model B1s", "status": SerialStatus.AVAILABLE, "allocated_to_request": None},
-    {"serial": "SN-B1P-001", "client_id": "CLIENT_B", "product_id": "PRODUCT_B1", "model": "Model B1p", "status": SerialStatus.SHIPPED, "allocated_to_request": "REQ-OLD"},
-    {"serial": "SN-B2S-001", "client_id": "CLIENT_B", "product_id": "PRODUCT_B2", "model": "Model B2s", "status": SerialStatus.AVAILABLE, "allocated_to_request": None},
-
-    {"serial": "SN-C1S-001", "client_id": "CLIENT_C", "product_id": "PRODUCT_C1", "model": "Model C1s", "status": SerialStatus.AVAILABLE, "allocated_to_request": None},
-    {"serial": "SN-C1P-001", "client_id": "CLIENT_C", "product_id": "PRODUCT_C1", "model": "Model C1p", "status": SerialStatus.ALLOCATED, "allocated_to_request": "REQ-OLD"},
-    {"serial": "SN-C2S-001", "client_id": "CLIENT_C", "product_id": "PRODUCT_C2", "model": "Model C2s", "status": SerialStatus.SHIPPED, "allocated_to_request": "REQ-OLD"},
-]
+A = ("CLIENT_A", "PRODUCT_A1", "Model A1s")
 
 
-# ---------- 1. validation ----------
+def expect_error(label, function, *args):
+    try:
+        function(*args)
+        print(label, "-> NOT refused (this is a bug)")
+    except ValueError as error:
+        print(label, "-> refused:", error)
+
 
 print("--- 1. validation ---")
-for client_id, product_id, model in tests:
+for combo in (A, ("CLIENT_B", "PRODUCT_B2", "Model B2s"), ("CLIENT_C", "PRODUCT_C1", "Model C1s"),
+              ("CLIENT_Z", "PRODUCT_A1", "Model A1s"), ("CLIENT_A", "PRODUCT_B1", "Model A1s"),
+              ("CLIENT_A", "PRODUCT_A2", "Model A1s")):
     try:
-        validate_products(client_id, product_id, model)
+        services.validate_products(*combo)
         print("valid")
     except ValueError as error:
         print("not valid:", error)
 
-
-# ---------- 2. receive batch (Dept X) ----------
-
 print("--- 2. receive batch ---")
-received = []
-received_batches = []
-
-batch = receive_batch(received, received_batches, "MFR-0001", "CLIENT_A", "PRODUCT_A1", "Model A1s", ["SN-T-001", "SN-T-002", "SN-T-003"], "warehouse_user")
+batch = services.receive_batch(conn, "MFR-0001", *A, ["SN-A1S-001", "SN-A1S-002", "SN-A1S-003", "SN-A1S-004"], x["id"])
 print(batch["barcode"], batch["quantity"])
-print(len(received), len(received_batches))
-print(received[0]["batch_id"] == batch["id"])
-
-bad_scans = [
-    ("MFR-0001", ["SN-T-010"]),
-    ("", ["SN-T-011"]),
-    ("MFR-0002", ["SN-T-004", "SN-T-004"]),
-    ("MFR-0002", ["SN-T-001", "SN-T-009"]),
-    ("MFR-0002", []),
-]
-
-for barcode, scanned in bad_scans:
-    try:
-        receive_batch(received, received_batches, barcode, "CLIENT_A", "PRODUCT_A1", "Model A1s", scanned, "warehouse_user")
-    except ValueError as error:
-        print("refused:", error)
-
-print(len(received), len(received_batches))
-
-
-# ---------- 3. stock summary ----------
+print(services.count_available(conn, *A))
+print(services.scan_serial(conn, "SN-A1S-001")["status"])
+for barcode, scanned in (("MFR-0001", ["SN-T-010"]), ("", ["SN-T-011"]),
+                         ("MFR-0002", ["SN-T-004", "SN-T-004"]),
+                         ("MFR-0002", ["SN-A1S-001", "SN-T-009"]), ("MFR-0002", [])):
+    expect_error(f"barcode {barcode!r}", services.receive_batch, conn, barcode, *A, scanned, x["id"])
+expect_error("bad client", services.receive_batch, conn, "MFR-0003", "CLIENT_Z", "PRODUCT_A1", "Model A1s", ["SN-Z-1"], x["id"])
+print(services.count_available(conn, *A))
 
 print("--- 3. stock summary ---")
-for row in get_summary(serials):
-    print(row)
-
-
-# ---------- 4. create request (Dept W) ----------
+for barcode, combo, serial in (("MFR-0010", ("CLIENT_A", "PRODUCT_A1", "Model A1p"), "SN-A1P-001"),
+                               ("MFR-0011", ("CLIENT_A", "PRODUCT_A2", "Model A2s"), "SN-A2S-001"),
+                               ("MFR-0012", ("CLIENT_B", "PRODUCT_B1", "Model B1s"), "SN-B1S-001"),
+                               ("MFR-0013", ("CLIENT_B", "PRODUCT_B2", "Model B2s"), "SN-B2S-001"),
+                               ("MFR-0014", ("CLIENT_C", "PRODUCT_C1", "Model C1s"), "SN-C1S-001")):
+    services.receive_batch(conn, barcode, *combo, [serial], x["id"])
+for row in services.get_summary(conn):
+    print(row["client_id"], row["model"], row["available_count"])
 
 print("--- 4. create request ---")
-requests_list = []
-req = create_request(requests_list, "CLIENT_A", "PRODUCT_A1", "Model A1s", 2, "finance_user")
-print(req["status"].value)
-print(len(requests_list))
-
-for client, product, model, qty in (("CLIENT_Z", "PRODUCT_A1", "Model A1s", 2),
-                                    ("CLIENT_A", "PRODUCT_A1", "Model A1s", 0)):
-    try:
-        create_request(requests_list, client, product, model, qty, "finance_user")
-    except ValueError as error:
-        print("refused:", error)
-
-
-# ---------- 5. approve request (Dept Y) ----------
+req = services.create_request(conn, *A, 2, w["id"])
+print(req["status"])
+expect_error("bad client", services.create_request, conn, "CLIENT_Z", "PRODUCT_A1", "Model A1s", 2, w["id"])
+expect_error("zero quantity", services.create_request, conn, *A, 0, w["id"])
+expect_error("text quantity", services.create_request, conn, *A, "2", w["id"])
 
 print("--- 5. approve request ---")
-request = create_request(requests_list, "CLIENT_B", "PRODUCT_B1", "Model B1s", 1, "finance_user")
+approved = services.approve_request(conn, req["id"], y["id"])
+print(approved["status"], approved["approved_by"] == y["id"])
+expect_error("approve twice", services.approve_request, conn, req["id"], y["id"])
+expect_error("unknown request", services.approve_request, conn, "no-such-id", y["id"])
 
-for attempt in (1, 2):
+print("--- 6. complete request ---")
+done = services.complete_request(conn, req["id"], x["id"])
+print(done["status"], done["completed_by"] == x["id"])
+print(services.count_available(conn, *A))
+print([services.scan_serial(conn, s)["status"] for s in ("SN-A1S-001", "SN-A1S-003")])
+
+big = services.create_request(conn, *A, 5, w["id"])
+services.approve_request(conn, big["id"], y["id"])
+rejected = services.complete_request(conn, big["id"], x["id"])
+print(rejected["status"])
+print(rejected["rejection_reason"])
+print(services.count_available(conn, *A))
+
+pending = services.create_request(conn, "CLIENT_C", "PRODUCT_C1", "Model C1s", 1, w["id"])
+expect_error("complete a PENDING request", services.complete_request, conn, pending["id"], x["id"])
+expect_error("complete unknown request", services.complete_request, conn, "no-such-id", x["id"])
+
+print("--- 7. scan serial ---")
+for serial in ("SN-A1S-001", "SN-C1S-001", "SN-NOPE"):
     try:
-        approved = approve_request(requests_list, request["id"], "production_user")
-        print(approved["status"].value, approved["approved_by"])
-    except ValueError as error:
-        print("refused:", error)
-
-try:
-    approve_request(requests_list, "no-such-id", "production_user")
-except ValueError as error:
-    print("refused:", error)
-
-
-# ---------- 6. allocate serials ----------
-
-print("--- 6. allocate serials ---")
-for wanted, request_id in ((2, "REQ-001"), (2, "REQ-002")):
-    try:
-        result = allocate_serials(serials, "CLIENT_A", "PRODUCT_A1", "Model A1s", wanted, request_id)
-        print("allocated:", [s["serial"] for s in result])
-    except ValueError as error:
-        print("rejected:", error)
-
-print([(s["serial"], s["status"].value, s["allocated_to_request"]) for s in serials[:4]])
-
-
-# ---------- 7. complete request (Dept X) ----------
-
-print("--- 7. complete request ---")
-ok_req = create_request(requests_list, "CLIENT_B", "PRODUCT_B2", "Model B2s", 1, "finance_user")
-approve_request(requests_list, ok_req["id"], "production_user")
-done = complete_request(requests_list, serials, ok_req["id"], "warehouse_user")
-print(done["status"].value, done["completed_by"])
-
-big_req = create_request(requests_list, "CLIENT_B", "PRODUCT_B2", "Model B2s", 5, "finance_user")
-approve_request(requests_list, big_req["id"], "production_user")
-rejected = complete_request(requests_list, serials, big_req["id"], "warehouse_user")
-print(rejected["status"].value, rejected["rejection_reason"])
-
-pending = create_request(requests_list, "CLIENT_C", "PRODUCT_C1", "Model C1s", 1, "finance_user")
-try:
-    complete_request(requests_list, serials, pending["id"], "warehouse_user")
-except ValueError as error:
-    print("refused:", error)
-
-
-# ---------- 8. scan serial ----------
-
-print("--- 8. scan serial ---")
-for scanned in ("SN-A1S-001", "SN-A1S-003", "SN-C2S-001", "SN-NOPE"):
-    try:
-        print(scan_serial(serials, scanned))
+        print(services.scan_serial(conn, serial))
     except ValueError as error:
         print("refused:", error)

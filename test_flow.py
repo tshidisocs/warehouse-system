@@ -1,34 +1,36 @@
-from services import (receive_batch, create_request, approve_request,
-                      complete_request, scan_serial, count_available)
+import auth
+import services
+from database import get_connection
 
-serials = []
-batches = []
-requests_list = []
+conn = get_connection(":memory:")
+x = auth.create_user(conn, "Larona", "Larona@123", "DEPT_X", "X", "Larona Bolele")
+w = auth.create_user(conn, "Lala", "Lala@123", "DEPT_W", "W", "Lala Dube")
+y = auth.create_user(conn, "Prod", "Prod@123", "DEPT_Y", "Y", "Production Manager")
+
+combo = ("CLIENT_A", "PRODUCT_A1", "Model A1s")
 
 print("1. Receive stock")
-receive_batch(serials, batches, "MFR-1001", "CLIENT_A", "PRODUCT_A1", "Model A1s",
-              ["F-001", "F-002", "F-003"], "warehouse_user")
-print(count_available(serials, "CLIENT_A", "PRODUCT_A1", "Model A1s"))
+services.receive_batch(conn, "MFR-1001", *combo, ["F-001", "F-002", "F-003"], x["id"])
+print(services.count_available(conn, *combo))
 
 print("2. Finance requests 2 units")
-req = create_request(requests_list, "CLIENT_A", "PRODUCT_A1", "Model A1s", 2, "finance_user")
-print(req["status"].value)
+req = services.create_request(conn, *combo, 2, w["id"])
+print(req["status"])
 
 print("3. Production approves")
-approve_request(requests_list, req["id"], "production_user")
-print(req["status"].value)
+print(services.approve_request(conn, req["id"], y["id"])["status"])
 
 print("4. Warehouse completes")
-done = complete_request(requests_list, serials, req["id"], "warehouse_user")
-print(done["status"].value)
-print(count_available(serials, "CLIENT_A", "PRODUCT_A1", "Model A1s"))
-print(scan_serial(serials, "F-001")["status"])
-print(scan_serial(serials, "F-003")["status"])
+done = services.complete_request(conn, req["id"], x["id"])
+print(done["status"])
+print(services.count_available(conn, *combo))
+print(services.scan_serial(conn, "F-001")["status"])
+print(services.scan_serial(conn, "F-003")["status"])
 
 print("5. A second request for 2 units")
-req2 = create_request(requests_list, "CLIENT_A", "PRODUCT_A1", "Model A1s", 2, "finance_user")
-approve_request(requests_list, req2["id"], "production_user")
-result = complete_request(requests_list, serials, req2["id"], "warehouse_user")
-print(result["status"].value)
+req2 = services.create_request(conn, *combo, 2, w["id"])
+services.approve_request(conn, req2["id"], y["id"])
+result = services.complete_request(conn, req2["id"], x["id"])
+print(result["status"])
 print(result["rejection_reason"])
-print(count_available(serials, "CLIENT_A", "PRODUCT_A1", "Model A1s"))
+print(services.count_available(conn, *combo))
