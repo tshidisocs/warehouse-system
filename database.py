@@ -238,6 +238,15 @@ def get_stock_request(conn, request_id):
     cursor = conn.execute("SELECT * FROM stock_requests WHERE id = ?", (request_id,))
     return cursor.fetchone()
 
+def get_all_stock_requests(conn):
+    cursor = conn.execute("SELECT * FROM stock_requests ORDER BY created_at DESC")
+    return cursor.fetchall()
+
+def get_all_users(conn):
+    cursor = conn.execute(
+        "SELECT id, username, role, department, full_name, created_at FROM users ORDER BY username ASC"
+    )
+    return cursor.fetchall()
 
 def approve_stock_request(conn, request_id, approved_by, updated_at):
     cursor = conn.execute(
